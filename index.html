@@ -58,6 +58,12 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 #log{min-height:72px;margin:10px 0 16px;line-height:1.4}
 #card button{margin:4px}
 #toast{position:fixed;left:16px;right:16px;bottom:100px;z-index:1600;text-align:center;background:#24170ff2;color:var(--parch);border:1px solid var(--gold);border-radius:6px;padding:10px}
+#bag{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);z-index:1000;font-size:16px;padding:11px 14px}
+#status{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)!important}
+#sheet{position:fixed;inset:0;z-index:1550;display:flex;overflow:auto;padding:22px;background:#000b}
+#panel{margin:auto;width:100%;max-width:360px;text-align:center;color:var(--ink);background:#e6d3a3;border:3px double #7a5526;border-radius:8px;padding:20px;line-height:1.5}
+#panel button{display:block;width:100%;margin-top:10px;font-size:16px}
+#panel input{width:100%;font:20px Georgia,serif;text-align:center;padding:8px;border:2px solid #7a5526;border-radius:6px;background:#f6ead0}
 </style>
 </head>
 <body>
@@ -65,7 +71,7 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 <div id="vignette"></div>
 
 <header id="hud" hidden>
-  <div class="row"><span id="name">Viandante · <span id="level">Lv. 1</span></span><span id="gold">Oro: 0</span></div>
+  <div class="row"><span id="name"><span id="hname">Viandante</span> · <span id="level">Lv. 1</span></span><span id="gold">Oro: 0</span></div>
   <div class="row" style="margin-top:6px"><div id="hpbar"><div id="hpfill"></div><div id="hptext">HP: 20/20</div></div></div>
 </header>
 <button id="recenter" hidden>⌖ Ricentra su di me</button>
@@ -73,9 +79,11 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 
 <div id="modal" hidden><div id="card">
   <div id="icon"></div><h2 id="foeName"></h2><p id="log"></p>
-  <button id="attack">Tira il d20</button><button id="flee">Fuggi</button>
+  <button id="potion">Pozione</button><button id="attack">Tira il d20</button><button id="flee">Fuggi</button>
 </div></div>
 <div id="toast" hidden></div>
+<div id="sheet" hidden><div id="panel"></div></div>
+<button id="bag" hidden>🎒 Zaino</button>
 
 <section id="intro">
   <div id="scroll">
@@ -91,7 +99,13 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 (function(){
 'use strict';
 const $ = id => document.getElementById(id);
-const hero = {name:'Viandante', level:1, hp:20, maxHp:20, gold:0, xp:0};
+const hero = {name:'Viandante', level:1, hp:20, maxHp:20, gold:0, xp:0, cls:'', potions:1, weapon:0, armor:0};
+const CLASSES = {
+  Guerriero:{icon:'⚔️', hp:10, die:8, ac:13, crit:20, greed:1, info:'Più HP e più difesa'},
+  Ladro:{icon:'🗡️', hp:0, die:8, ac:12, crit:18, greed:1.5, info:'Colpi critici frequenti, +50% oro'},
+  Mago:{icon:'🔮', hp:0, die:12, ac:11, crit:20, greed:1, info:'Danni alti, difesa bassa'}
+};
+const cls = () => CLASSES[hero.cls] || CLASSES.Guerriero;
 const SAVE = 'viandante-v1';
 const MONSTERS = [
   {name:'Goblin', icon:'👺', hp:8, ac:10, atk:2, dmg:4, xp:20},
@@ -109,6 +123,7 @@ const GEO = {enableHighAccuracy:true, timeout:20000, maximumAge:0};
 let map, marker, ring, accuracyRing, watchId = null, follow = true, last, wakeLock;
 
 function renderHud(){
+  $('hname').textContent = hero.name;
   $('level').textContent = 'Lv. ' + hero.level + ' (' + hero.xp + '/' + hero.level*50 + ' PE)';
   $('gold').textContent = 'Oro: ' + hero.gold;
   $('hptext').textContent = 'HP: ' + hero.hp + '/' + hero.maxHp;
@@ -170,7 +185,8 @@ function setStatus(text){ $('status').textContent = text; $('status').hidden = f
 function enterWorld(pos){
   const ll = [pos.coords.latitude, pos.coords.longitude];
   $('intro').hidden = true;
-  $('hud').hidden = $('recenter').hidden = false;
+  $('hud').hidden = $('recenter').hidden = $('bag').hidden = false;
+  if (!hero.cls) createHero();
   if (!map){
     map = L.map('map', {zoomControl:false, minZoom:15, maxZoom:19}).setView(ll, 18);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -240,7 +256,7 @@ function touch(t){
   const dist = Math.round(map.distance(here, t.ll));
   if (dist > RADIUS) return toast('Troppo lontano: ' + dist + ' m. Avvicinati entro ' + RADIUS + ' m.');
   if (t.loot){
-    const gold = 5 + roll(20), heal = Math.min(roll(6), hero.maxHp - hero.hp);
+    const gold = Math.round((5 + roll(20)) * cls().greed), heal = Math.min(roll(6), hero.maxHp - hero.hp);
     hero.gold += gold; hero.hp += heal;
     remove(t); save();
     return toast('Tesoro! +' + gold + ' oro' + (heal ? ' e +' + heal + ' HP' : ''));
@@ -251,6 +267,7 @@ function touch(t){
   $('foeName').textContent = t.name + ' (' + t.hp + ' HP)';
   $('log').textContent = 'Un nemico ti sbarra la strada!';
   $('attack').hidden = false;
+  potionButton();
   $('flee').textContent = 'Fuggi';
 }
 
@@ -258,13 +275,14 @@ function attack(){
   if (!foe) return;
   const r = d20(), bonus = 2 + hero.level;
   let text = 'd20: ' + r + ' + ' + bonus + '. ';
-  if (r === 20 || (r > 1 && r + bonus >= foe.ac)){
-    const dmg = roll(8) + (r === 20 ? roll(8) : 0);
+  const crit = r >= cls().crit;
+  if (crit || (r > 1 && r + bonus >= foe.ac)){
+    const dmg = roll(cls().die) + (crit ? roll(cls().die) : 0) + hero.weapon;
     foe.hp -= dmg; text += 'Colpito: ' + dmg + ' danni. ';
   } else text += 'Mancato. ';
 
   if (foe.hp <= 0){
-    const gold = roll(10);
+    const gold = Math.round(roll(10) * cls().greed);
     hero.xp += foe.xp; hero.gold += gold;
     text += 'Vittoria! +' + foe.xp + ' PE, +' + gold + ' oro.';
     while (hero.xp >= hero.level*50){
@@ -274,7 +292,7 @@ function attack(){
     end(text);
   } else {
     const m = d20();
-    if (m === 20 || m + foe.atk >= 12){
+    if (m === 20 || m + foe.atk >= cls().ac + hero.armor){
       const dmg = roll(foe.dmg);
       hero.hp = Math.max(0, hero.hp - dmg); text += foe.name + ' ti infligge ' + dmg + ' danni.';
     } else text += foe.name + ' ti manca.';
@@ -293,9 +311,66 @@ function end(text){
   remove(foe); foe = null;
   $('foeName').textContent = 'Scontro finito';
   $('log').textContent = text;
-  $('attack').hidden = true;
+  $('attack').hidden = $('potion').hidden = true;
   $('flee').textContent = 'Continua';
 }
+
+function potionButton(){
+  $('potion').hidden = !hero.potions;
+  $('potion').textContent = 'Pozione (' + hero.potions + ')';
+}
+function drink(){
+  if (!hero.potions) return false;
+  if (hero.hp >= hero.maxHp){ toast('Hai già tutti gli HP.'); return false; }
+  hero.potions--; hero.hp = Math.min(hero.maxHp, hero.hp + 10); save();
+  toast('Bevi una pozione: fino a +10 HP');
+  return true;
+}
+$('potion').addEventListener('click', () => { drink(); potionButton(); });
+
+function sheet(html, actions){
+  $('panel').innerHTML = html;
+  actions.forEach(([label, fn, off]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.disabled = !!off; b.onclick = fn;
+    $('panel').appendChild(b);
+  });
+  $('sheet').hidden = false;
+}
+const closeSheet = () => $('sheet').hidden = true;
+
+function createHero(){
+  sheet('<h2>Chi sei?</h2><p>La classe non si può cambiare.</p><input id="newName" maxlength="14" placeholder="Nome dell’eroe">',
+    Object.entries(CLASSES).map(([name, c]) => [c.icon + ' ' + name + ': ' + c.info, () => {
+      hero.name = $('newName').value.trim() || 'Viandante';
+      hero.cls = name; hero.maxHp += c.hp; hero.hp = hero.maxHp;
+      save(); closeSheet();
+    }]));
+}
+
+function openBag(){
+  sheet('<h2>Zaino</h2><p>' + cls().icon + ' ' + hero.cls + '<br>Oro: ' + hero.gold +
+    '<br>Pozioni: ' + hero.potions + '<br>Arma: +' + hero.weapon + ' danni<br>Armatura: +' + hero.armor + ' difesa</p>', [
+    ['Bevi una pozione', () => { if (drink()) openBag(); }, !hero.potions],
+    ['Negozio', openShop],
+    ['Chiudi', closeSheet]
+  ]);
+}
+
+function openShop(){
+  const item = (label, price, key, full) => [
+    full ? label + ': al massimo' : label + ' (' + price + ' oro)',
+    () => { hero.gold -= price; hero[key]++; save(); openShop(); },
+    full || hero.gold < price
+  ];
+  sheet('<h2>Negozio</h2><p>Hai ' + hero.gold + ' oro</p>', [
+    item('Pozione di cura', 15, 'potions'),
+    item('Affila l’arma +1', 40*(hero.weapon+1), 'weapon', hero.weapon >= 5),
+    item('Rinforza l’armatura +1', 50*(hero.armor+1), 'armor', hero.armor >= 5),
+    ['Torna allo zaino', openBag]
+  ]);
+}
+$('bag').addEventListener('click', openBag);
 
 $('attack').addEventListener('click', attack);
 $('flee').addEventListener('click', () => { foe = null; $('modal').hidden = true; });
