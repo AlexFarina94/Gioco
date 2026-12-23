@@ -64,6 +64,7 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 #panel{margin:auto;width:100%;max-width:360px;text-align:center;color:var(--ink);background:#e6d3a3;border:3px double #7a5526;border-radius:8px;padding:20px;line-height:1.5}
 #panel button{display:block;width:100%;margin-top:10px;font-size:16px}
 #panel input{width:100%;font:20px Georgia,serif;text-align:center;padding:8px;border:2px solid #7a5526;border-radius:6px;background:#f6ead0}
+.place{border-color:#8fd0ff;border-radius:8px}
 </style>
 </head>
 <body>
@@ -258,10 +259,10 @@ function touch(t){
   if (t.loot){
     const gold = Math.round((5 + roll(20)) * cls().greed), heal = Math.min(roll(6), hero.maxHp - hero.hp);
     hero.gold += gold; hero.hp += heal;
-    remove(t); save();
+    remove(t); save(); sfx('coin');
     return toast('Tesoro! +' + gold + ' oro' + (heal ? ' e +' + heal + ' HP' : ''));
   }
-  foe = t;
+  foe = t; sfx('foe');
   $('modal').hidden = false;
   $('icon').textContent = t.icon;
   $('foeName').textContent = t.name + ' (' + t.hp + ' HP)';
@@ -274,6 +275,7 @@ function touch(t){
 function attack(){
   if (!foe) return;
   const r = d20(), bonus = 2 + hero.level;
+  sfx('dice');
   let text = 'd20: ' + r + ' + ' + bonus + '. ';
   const crit = r >= cls().crit;
   if (crit || (r > 1 && r + bonus >= foe.ac)){
@@ -283,18 +285,15 @@ function attack(){
 
   if (foe.hp <= 0){
     const gold = Math.round(roll(10) * cls().greed);
-    hero.xp += foe.xp; hero.gold += gold;
+    hero.gold += gold; sfx('win');
     text += 'Vittoria! +' + foe.xp + ' PE, +' + gold + ' oro.';
-    while (hero.xp >= hero.level*50){
-      hero.xp -= hero.level*50; hero.level++; hero.maxHp += 5; hero.hp = hero.maxHp;
-      text += ' Sali al livello ' + hero.level + '!';
-    }
+    text += gainXp(foe.xp);
     end(text);
   } else {
     const m = d20();
     if (m === 20 || m + foe.atk >= cls().ac + hero.armor){
       const dmg = roll(foe.dmg);
-      hero.hp = Math.max(0, hero.hp - dmg); text += foe.name + ' ti infligge ' + dmg + ' danni.';
+      hero.hp = Math.max(0, hero.hp - dmg); sfx('hurt'); text += foe.name + ' ti infligge ' + dmg + ' danni.';
     } else text += foe.name + ' ti manca.';
     if (hero.hp === 0){
       hero.gold = Math.floor(hero.gold/2); hero.hp = hero.maxHp;
@@ -350,9 +349,10 @@ function createHero(){
 
 function openBag(){
   sheet('<h2>Zaino</h2><p>' + cls().icon + ' ' + hero.cls + '<br>Oro: ' + hero.gold +
-    '<br>Pozioni: ' + hero.potions + '<br>Arma: +' + hero.weapon + ' danni<br>Armatura: +' + hero.armor + ' difesa</p>', [
+    '<br>Pozioni: ' + hero.potions + '<br>Arma: +' + hero.weapon + ' danni<br>Armatura: +' + hero.armor + ' difesa<br>Taverna più vicina: ' + nearestTavern() + '</p>', [
     ['Bevi una pozione', () => { if (drink()) openBag(); }, !hero.potions],
     ['Negozio', openShop],
+    [hero.mute ? 'Attiva suoni e vibrazione' : 'Disattiva suoni e vibrazione', () => { hero.mute = !hero.mute; save(); openBag(); }],
     ['Chiudi', closeSheet]
   ]);
 }
@@ -371,6 +371,86 @@ function openShop(){
   ]);
 }
 $('bag').addEventListener('click', openBag);
+
+// Suoni sintetici e vibrazione (la vibrazione non è supportata su iPhone)
+let audio;
+document.addEventListener('pointerdown', () => {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch(e){}
+});
+const SFX = {
+  dice:[[300,420,520],30], coin:[[880,1320],40], foe:[[220,160,110],[120,60,120]],
+  hurt:[[140,90],200], win:[[523,659,784,1046],[60,40,120]]
+};
+function sfx(name){
+  if (hero.mute) return;
+  const [notes, buzz] = SFX[name];
+  if (navigator.vibrate) navigator.vibrate(buzz);
+  if (!audio) return;
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i*.09;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(.2, t); g.gain.exponentialRampToValueAtTime(.001, t + .15);
+    o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + .16);
+  });
+}
+
+// Luoghi fissi: uno per ogni riquadro di circa 300 m, sempre nello stesso punto
+const STEP = [.0027, .0038];
+let places = [], placeLayers = [], cell = '';
+function hash(i, j, k){
+  const x = Math.sin(i*127.1 + j*311.7 + k*74.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+function refreshPlaces(){
+  const i = Math.floor(here[0]/STEP[0]), j = Math.floor(here[1]/STEP[1]);
+  if (cell === i + ':' + j) return;
+  cell = i + ':' + j;
+  places = [];
+  for (let a = i-1; a <= i+1; a++) for (let b = j-1; b <= j+1; b++){
+    const tavern = hash(a,b,3) < .55;
+    places.push({id:a + ':' + b, tavern, icon:tavern ? '🍺' : '⛩️',
+      ll:[(a + .15 + .7*hash(a,b,1))*STEP[0], (b + .15 + .7*hash(a,b,2))*STEP[1]]});
+  }
+  placeLayers.forEach(l => l.remove());
+  placeLayers = places.map(pl => L.marker(pl.ll, {icon:L.divIcon({className:'foe place', iconSize:[44,44], html:pl.icon})})
+    .addTo(map).on('click', () => visit(pl)));
+}
+function visit(pl){
+  const dist = Math.round(map.distance(here, pl.ll));
+  const label = pl.tavern ? 'Taverna' : 'Santuario';
+  if (dist > RADIUS) return toast(label + ' a ' + dist + ' m. Avvicinati entro ' + RADIUS + ' m.');
+  if (pl.tavern){
+    sheet('<h2>🍺 Taverna</h2><p>Il fuoco è acceso, viandante.</p>', [
+      ['Riposa (recupera tutti gli HP)', () => { hero.hp = hero.maxHp; save(); sfx('win'); closeSheet(); toast('Ti senti in forze.'); }],
+      ['Negozio', openShop],
+      ['Esci', closeSheet]
+    ]);
+  } else {
+    const today = new Date().toDateString();
+    hero.shrines = hero.shrines || {};
+    if (hero.shrines[pl.id] === today) return toast('Il santuario tace. Torna domani.');
+    hero.shrines[pl.id] = today;
+    const up = gainXp(15);
+    save(); sfx('win');
+    toast('Benedizione: +15 PE.' + up);
+  }
+}
+function nearestTavern(){
+  const t = places.filter(pl => pl.tavern).sort((a,b) => map.distance(here,a.ll) - map.distance(here,b.ll))[0];
+  if (!t) return 'nessuna nei dintorni';
+  const dy = t.ll[0] - here[0], dx = (t.ll[1] - here[1]) * Math.cos(here[0]*Math.PI/180);
+  const dir = ['est','nord-est','nord','nord-ovest','ovest','sud-ovest','sud','sud-est'][(Math.round(Math.atan2(dy,dx)/(Math.PI/4))+8)%8];
+  return Math.round(map.distance(here, t.ll)) + ' m a ' + dir;
+}
+function gainXp(n){
+  let text = '';
+  hero.xp += n;
+  while (hero.xp >= hero.level*50){
+    hero.xp -= hero.level*50; hero.level++; hero.maxHp += 5; hero.hp = hero.maxHp;
+    text += ' Sali al livello ' + hero.level + '!';
+  }
+  return text;
+}
 
 $('attack').addEventListener('click', attack);
 $('flee').addEventListener('click', () => { foe = null; $('modal').hidden = true; });
@@ -397,6 +477,7 @@ function update(pos){
   accuracyRing.setRadius(c.accuracy);
   here = [c.latitude, c.longitude];
   glide(here);
+  refreshPlaces();
   if (things.length < 8 || layers.length !== things.length || things.some(t => map.distance(here, t.ll) >= 300)) refreshWorld();
   setStatus('Precisione GPS: ' + Math.round(c.accuracy) + ' m');
 }
