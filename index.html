@@ -65,6 +65,21 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 #panel button{display:block;width:100%;margin-top:10px;font-size:16px}
 #panel input{width:100%;font:20px Georgia,serif;text-align:center;padding:8px;border:2px solid #7a5526;border-radius:6px;background:#f6ead0}
 .place{border-color:#8fd0ff;border-radius:8px}
+#modal{flex-direction:column;justify-content:flex-end;gap:8px;padding:12px 12px calc(env(safe-area-inset-bottom,0px) + 12px);background:linear-gradient(#0b0b2a,#2a1c3f 55%,#24170f);color:#fff}
+#modal[hidden]{display:none}
+#arena{flex:1;position:relative;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#icon{font-size:110px}
+.win{width:100%;max-width:420px;background:linear-gradient(#27409a,#0f1650);border:2px solid #dfe4ff;border-radius:8px;padding:8px 10px}
+#log{min-height:58px;margin:0;text-align:center}
+#menu{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#menu button{margin:0;padding:10px 4px;font-size:16px}
+.bar{width:100%;max-width:220px;height:9px;background:#000a;border:1px solid #fff8}
+.bar i{display:block;height:100%;background:#e04b3c;transition:width .4s}
+#pop{position:absolute;top:35%;font-size:34px;text-shadow:0 2px 4px #000;opacity:0}
+#pop.go{animation:pop .7s}
+@keyframes pop{0%{opacity:1}100%{opacity:0;transform:translateY(-60px)}}
+.shake{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-14px)}75%{transform:translateX(14px)}}
 </style>
 </head>
 <body>
@@ -78,10 +93,12 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 <button id="recenter" hidden>⌖ Ricentra su di me</button>
 <div id="status" hidden></div>
 
-<div id="modal" hidden><div id="card">
-  <div id="icon"></div><h2 id="foeName"></h2><p id="log"></p>
-  <button id="potion">Pozione</button><button id="attack">Tira il d20</button><button id="flee">Fuggi</button>
-</div></div>
+<div id="modal" hidden>
+  <div id="arena"><h2 id="foeName"></h2><div class="bar"><i id="foeHp"></i></div><div id="icon"></div><b id="pop"></b></div>
+  <div class="win" id="log"></div>
+  <div class="win" id="stats"></div>
+  <div class="win" id="menu"></div>
+</div>
 <div id="toast" hidden></div>
 <div id="sheet" hidden><div id="panel"></div></div>
 <button id="bag" hidden>🎒 Zaino</button>
@@ -251,7 +268,7 @@ function draw(){
   })}).addTo(map).on('click', () => touch(t)));
 }
 
-function remove(t){ things.splice(things.indexOf(t), 1); draw(); }
+function remove(t){ things = things.filter(x => x !== t); draw(); }
 
 function touch(t){
   const dist = Math.round(map.distance(here, t.ll));
@@ -262,62 +279,9 @@ function touch(t){
     remove(t); save(); sfx('coin');
     return toast('Tesoro! +' + gold + ' oro' + (heal ? ' e +' + heal + ' HP' : ''));
   }
-  foe = t; sfx('foe');
-  $('modal').hidden = false;
-  $('icon').textContent = t.icon;
-  $('foeName').textContent = t.name + ' (' + t.hp + ' HP)';
-  $('log').textContent = 'Un nemico ti sbarra la strada!';
-  $('attack').hidden = false;
-  potionButton();
-  $('flee').textContent = 'Fuggi';
+  startBattle(t);
 }
 
-function attack(){
-  if (!foe) return;
-  const r = d20(), bonus = 2 + hero.level;
-  sfx('dice');
-  let text = 'd20: ' + r + ' + ' + bonus + '. ';
-  const crit = r >= cls().crit;
-  if (crit || (r > 1 && r + bonus >= foe.ac)){
-    const dmg = roll(cls().die) + (crit ? roll(cls().die) : 0) + hero.weapon;
-    foe.hp -= dmg; text += 'Colpito: ' + dmg + ' danni. ';
-  } else text += 'Mancato. ';
-
-  if (foe.hp <= 0){
-    const gold = Math.round(roll(10) * cls().greed);
-    hero.gold += gold; sfx('win');
-    text += 'Vittoria! +' + foe.xp + ' PE, +' + gold + ' oro.';
-    text += gainXp(foe.xp);
-    end(text);
-  } else {
-    const m = d20();
-    if (m === 20 || m + foe.atk >= cls().ac + hero.armor){
-      const dmg = roll(foe.dmg);
-      hero.hp = Math.max(0, hero.hp - dmg); sfx('hurt'); text += foe.name + ' ti infligge ' + dmg + ' danni.';
-    } else text += foe.name + ' ti manca.';
-    if (hero.hp === 0){
-      hero.gold = Math.floor(hero.gold/2); hero.hp = hero.maxHp;
-      end(text + ' Sei caduto: perdi metà dell’oro e ti risvegli in forze.');
-    } else {
-      $('foeName').textContent = foe.name + ' (' + foe.hp + ' HP)';
-      $('log').textContent = text;
-    }
-  }
-  save();
-}
-
-function end(text){
-  remove(foe); foe = null;
-  $('foeName').textContent = 'Scontro finito';
-  $('log').textContent = text;
-  $('attack').hidden = $('potion').hidden = true;
-  $('flee').textContent = 'Continua';
-}
-
-function potionButton(){
-  $('potion').hidden = !hero.potions;
-  $('potion').textContent = 'Pozione (' + hero.potions + ')';
-}
 function drink(){
   if (!hero.potions) return false;
   if (hero.hp >= hero.maxHp){ toast('Hai già tutti gli HP.'); return false; }
@@ -325,7 +289,6 @@ function drink(){
   toast('Bevi una pozione: fino a +10 HP');
   return true;
 }
-$('potion').addEventListener('click', () => { drink(); potionButton(); });
 
 function sheet(html, actions){
   $('panel').innerHTML = html;
@@ -421,7 +384,7 @@ function visit(pl){
   if (dist > RADIUS) return toast(label + ' a ' + dist + ' m. Avvicinati entro ' + RADIUS + ' m.');
   if (pl.tavern){
     sheet('<h2>🍺 Taverna</h2><p>Il fuoco è acceso, viandante.</p>', [
-      ['Riposa (recupera tutti gli HP)', () => { hero.hp = hero.maxHp; save(); sfx('win'); closeSheet(); toast('Ti senti in forze.'); }],
+      ['Riposa (recupera tutti gli HP)', () => { hero.hp = hero.maxHp; hero.mp = maxMp(); save(); sfx('win'); closeSheet(); toast('Ti senti in forze.'); }],
       ['Negozio', openShop],
       ['Esci', closeSheet]
     ]);
@@ -452,10 +415,125 @@ function gainXp(n){
   return text;
 }
 
-$('attack').addEventListener('click', attack);
-$('flee').addEventListener('click', () => { foe = null; $('modal').hidden = true; });
+const maxMp = () => 10 + 3*hero.level + (hero.cls === 'Mago' ? 10 : 0);
+const WEAK = {Goblin:'veleno', Lupo:'fuoco', Scheletro:'fisico', Orco:'ghiaccio'};
+const SPECIAL = {Goblin:'Pugnale sporco', Lupo:'Morso feroce', Scheletro:'Lama d’ossa', Orco:'Clava devastante'};
+let B;
+
+function startBattle(t){
+  foe = t;
+  t.max = t.max || t.hp;
+  if (hero.mp === undefined) hero.mp = maxMp();
+  hero.limit = hero.limit || 0;
+  B = {turn:0, def:false, poison:0, buff:0, frozen:false, charge:false, busy:false};
+  $('modal').hidden = false;
+  $('icon').textContent = t.icon;
+  say(t.name + ' ti sbarra la strada!');
+  sfx('foe'); refreshBattle(); mainMenu();
+}
+const say = text => $('log').textContent = text;
+function refreshBattle(){
+  $('foeName').textContent = foe.name + (B.poison ? ' ☠️' : '');
+  $('foeHp').style.width = Math.max(0, 100*foe.hp/foe.max) + '%';
+  $('stats').textContent = hero.name + '  ❤️ ' + hero.hp + '/' + hero.maxHp + '  🔷 ' + hero.mp + '/' + maxMp() + '  ⚡ ' + hero.limit + '%';
+}
+function menu(list){
+  $('menu').innerHTML = '';
+  list.forEach(([label, fn, off]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.disabled = !!off; b.onclick = () => { if (!B.busy) fn(); };
+    $('menu').appendChild(b);
+  });
+}
+function mainMenu(){
+  menu([
+    hero.limit >= 100 ? ['⚡ LIMITE', limitBreak] : ['⚔️ Attacca', () => act(() => strike(1, 'fisico'))],
+    ['✨ Abilità', skills],
+    ['🛡️ Difendi', () => act(() => { B.def = true; hero.mp = Math.min(maxMp(), hero.mp + 3); return 'Ti metti in guardia (+3 MP).'; })],
+    ['🧪 Pozione (' + hero.potions + ')', () => { if (drink()) act(() => 'La pozione ti cura.'); }, !hero.potions],
+    ['🏃 Fuggi', flee]
+  ]);
+}
+function skills(){
+  const skill = (name, cost, fn) => [name + ' · ' + cost + ' MP', () => { hero.mp -= cost; act(fn); }, hero.mp < cost];
+  const list = {
+    Guerriero:[skill('Colpo possente', 4, () => strike(2, 'fisico')),
+      skill('Grido di guerra', 5, () => { B.buff += 3; return 'La tua forza aumenta!'; })],
+    Ladro:[skill('Lama velenosa', 4, () => { B.poison = 3; return strike(1, 'veleno'); }),
+      skill('Furto', 3, () => { const g = roll(12); hero.gold += g; return 'Rubi ' + g + ' oro!'; })],
+    Mago:[skill('🔥 Fuoco', 4, () => strike(1.8, 'fuoco', true)),
+      skill('❄️ Ghiaccio', 5, () => { B.frozen = Math.random() < .5; return strike(1.4, 'ghiaccio', true); }),
+      skill('💚 Cura', 5, () => { hero.hp = Math.min(hero.maxHp, hero.hp + 8 + 2*hero.level); return 'Le ferite si richiudono.'; })]
+  }[hero.cls || 'Guerriero'];
+  menu([...list, ['↩️ Indietro', mainMenu]]);
+}
+function hurtFoe(dmg){
+  foe.hp -= dmg;
+  $('pop').textContent = dmg;
+  [['pop','go'], ['icon','shake']].forEach(([id, c]) => { $(id).classList.remove(c); void $(id).offsetWidth; $(id).classList.add(c); });
+}
+function strike(mult, element, sure){
+  const r = d20(), crit = r >= cls().crit;
+  if (!sure && !crit && (r === 1 || r + 2 + hero.level < foe.ac)) return 'd20: ' + r + '. Mancato!';
+  const weak = WEAK[foe.name] === element;
+  const dmg = Math.round((roll(cls().die) + hero.weapon + hero.level + B.buff) * mult * (crit ? 2 : 1) * (weak ? 1.5 : 1));
+  hurtFoe(dmg); sfx('dice');
+  return (crit ? 'CRITICO! ' : '') + (weak ? 'Punto debole! ' : '') + dmg + ' danni.';
+}
+function limitBreak(){ act(() => { hero.limit = 0; return 'COLPO LIMITE! ' + strike(3.5, 'fisico', true); }); }
+function flee(){
+  if (Math.random() < .7){ closeBattle(); return toast('Sei fuggito.'); }
+  act(() => 'Non riesci a fuggire!');
+}
+function act(fn){
+  B.busy = true;
+  say(fn()); refreshBattle();
+  if (foe.hp <= 0) return setTimeout(victory, 700);
+  setTimeout(enemyTurn, 900);
+}
+function enemyTurn(){
+  let text = '';
+  if (B.poison){ B.poison--; hurtFoe(3 + hero.level); text = 'Il veleno agisce. '; if (foe.hp <= 0) return victory(); }
+  B.turn++;
+  if (B.frozen){ B.frozen = false; text += foe.name + ' è congelato!'; }
+  else if (!B.charge && B.turn % 3 === 0){ B.charge = true; text += foe.name + ' carica un colpo potente… difenditi!'; }
+  else {
+    const special = B.charge, r = d20();
+    B.charge = false;
+    if (special || r === 20 || r + foe.atk >= cls().ac + hero.armor){
+      let dmg = roll(foe.dmg) * (special ? 2 : 1) + Math.floor(hero.level/2);
+      if (B.def) dmg = Math.ceil(dmg/2);
+      hero.hp = Math.max(0, hero.hp - dmg);
+      hero.limit = Math.min(100, hero.limit + Math.round(150*dmg/hero.maxHp));
+      text += (special ? SPECIAL[foe.name] : foe.name + ' attacca') + ': ' + dmg + ' danni.';
+      sfx('hurt');
+    } else text += foe.name + ' ti manca.';
+  }
+  B.def = false; say(text); refreshBattle(); save();
+  if (hero.hp === 0){
+    hero.gold = Math.floor(hero.gold/2); hero.hp = hero.maxHp; hero.mp = maxMp();
+    save();
+    return finish('Sei caduto: perdi metà dell’oro e ti risvegli in forze.');
+  }
+  B.busy = false; mainMenu();
+}
+function victory(){
+  const gold = Math.round((5 + roll(10)) * cls().greed);
+  hero.gold += gold;
+  const up = gainXp(foe.xp);
+  if (up) hero.mp = maxMp(); else hero.mp = Math.min(maxMp(), hero.mp + 4);
+  sfx('win'); refreshBattle();
+  finish('🏆 Vittoria! +' + foe.xp + ' PE, +' + gold + ' oro.' + up);
+}
+function finish(text){
+  remove(foe); save(); say(text);
+  B.busy = false;
+  menu([['Continua', closeBattle]]);
+}
+function closeBattle(){ foe = null; $('modal').hidden = true; save(); }
+
 // Recupero lento: 1 HP ogni 30 secondi fuori dal combattimento
-setInterval(() => { if (!foe && hero.hp < hero.maxHp){ hero.hp++; save(); } }, 30000);
+setInterval(() => { if (!foe && hero.hp < hero.maxHp){ hero.hp++; save(); } if (!foe && hero.mp < maxMp()){ hero.mp++; save(); } }, 30000);
 
 // Scorrimento fluido tra una lettura GPS e l'altra
 let anim;
