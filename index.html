@@ -49,6 +49,15 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 .hero svg{position:relative;display:block}
 @keyframes halo{50%{transform:scale(1.3);opacity:.6}}
 @media (prefers-reduced-motion:reduce){.hero::before{animation:none}}
+.foe{display:flex!important;align-items:center;justify-content:center;font-size:26px;border-radius:50%;background:#24170fee;border:2px solid var(--blood)}
+.loot{border-color:var(--gold)}
+#modal{position:fixed;inset:0;z-index:1500;display:flex;align-items:center;justify-content:center;padding:22px;background:#000a}
+#card{width:100%;max-width:360px;text-align:center;color:var(--ink);background:#e6d3a3;border:3px double #7a5526;border-radius:8px;padding:22px}
+#card h2{font:400 26px 'IM Fell English SC',Georgia,serif}
+#icon{font-size:56px}
+#log{min-height:72px;margin:10px 0 16px;line-height:1.4}
+#card button{margin:4px}
+#toast{position:fixed;left:16px;right:16px;bottom:100px;z-index:1600;text-align:center;background:#24170ff2;color:var(--parch);border:1px solid var(--gold);border-radius:6px;padding:10px}
 </style>
 </head>
 <body>
@@ -61,6 +70,12 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 </header>
 <button id="recenter" hidden>⌖ Ricentra su di me</button>
 <div id="status" hidden></div>
+
+<div id="modal" hidden><div id="card">
+  <div id="icon"></div><h2 id="foeName"></h2><p id="log"></p>
+  <button id="attack">Tira il d20</button><button id="flee">Fuggi</button>
+</div></div>
+<div id="toast" hidden></div>
 
 <section id="intro">
   <div id="scroll">
@@ -76,13 +91,25 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 (function(){
 'use strict';
 const $ = id => document.getElementById(id);
-const hero = {name:'Viandante', level:1, hp:20, maxHp:20, gold:0};
+const hero = {name:'Viandante', level:1, hp:20, maxHp:20, gold:0, xp:0};
+const SAVE = 'viandante-v1';
+const MONSTERS = [
+  {name:'Goblin', icon:'👺', hp:8, ac:10, atk:2, dmg:4, xp:20},
+  {name:'Lupo', icon:'🐺', hp:11, ac:11, atk:3, dmg:4, xp:30},
+  {name:'Scheletro', icon:'💀', hp:13, ac:12, atk:3, dmg:6, xp:40},
+  {name:'Orco', icon:'👹', hp:18, ac:13, atk:4, dmg:8, xp:60}
+];
+let things = [], layers = [], here = null, foe = null;
+try {
+  const d = JSON.parse(localStorage.getItem(SAVE));
+  if (d){ Object.assign(hero, d.hero); things = d.things || []; }
+} catch(e){}
 const RADIUS = 30;
 const GEO = {enableHighAccuracy:true, timeout:20000, maximumAge:0};
 let map, marker, ring, accuracyRing, watchId = null, follow = true, last, wakeLock;
 
 function renderHud(){
-  $('level').textContent = 'Lv. ' + hero.level;
+  $('level').textContent = 'Lv. ' + hero.level + ' (' + hero.xp + '/' + hero.level*50 + ' PE)';
   $('gold').textContent = 'Oro: ' + hero.gold;
   $('hptext').textContent = 'HP: ' + hero.hp + '/' + hero.maxHp;
   $('hpfill').style.width = (100 * hero.hp / hero.maxHp) + '%';
@@ -167,6 +194,114 @@ function enterWorld(pos){
   map.setView(last, 18, {animate:false});
 }
 
+const d20 = () => 1 + Math.floor(Math.random()*20);
+const roll = n => 1 + Math.floor(Math.random()*n);
+
+function save(){
+  renderHud();
+  try { localStorage.setItem(SAVE, JSON.stringify({hero, things})); } catch(e){}
+}
+
+let toastTimer;
+function toast(text){
+  $('toast').textContent = text; $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').hidden = true, 3500);
+}
+
+function spawn(min, max){
+  const d = min + Math.random()*(max-min), a = Math.random()*2*Math.PI;
+  const ll = [here[0] + d*Math.cos(a)/111320,
+              here[1] + d*Math.sin(a)/(111320*Math.cos(here[0]*Math.PI/180))];
+  if (Math.random() < .35) return {ll, loot:true};
+  const m = MONSTERS[Math.floor(Math.random()*Math.min(MONSTERS.length, hero.level+1))];
+  return {ll, ...m};
+}
+
+function refreshWorld(){
+  things = things.filter(t => map.distance(here, t.ll) < 300);
+  // Almeno due incontri vicini, otto in tutto
+  let near = things.filter(t => map.distance(here, t.ll) <= 60).length;
+  while (near < 2){ things.push(spawn(15, 55)); near++; }
+  while (things.length < 8) things.push(spawn(40, 150));
+  draw(); save();
+}
+
+function draw(){
+  layers.forEach(l => l.remove());
+  layers = things.map(t => L.marker(t.ll, {icon:L.divIcon({
+    className:'foe' + (t.loot ? ' loot' : ''), iconSize:[44,44], html:t.loot ? '💰' : t.icon
+  })}).addTo(map).on('click', () => touch(t)));
+}
+
+function remove(t){ things.splice(things.indexOf(t), 1); draw(); }
+
+function touch(t){
+  const dist = Math.round(map.distance(here, t.ll));
+  if (dist > RADIUS) return toast('Troppo lontano: ' + dist + ' m. Avvicinati entro ' + RADIUS + ' m.');
+  if (t.loot){
+    const gold = 5 + roll(20), heal = Math.min(roll(6), hero.maxHp - hero.hp);
+    hero.gold += gold; hero.hp += heal;
+    remove(t); save();
+    return toast('Tesoro! +' + gold + ' oro' + (heal ? ' e +' + heal + ' HP' : ''));
+  }
+  foe = t;
+  $('modal').hidden = false;
+  $('icon').textContent = t.icon;
+  $('foeName').textContent = t.name + ' (' + t.hp + ' HP)';
+  $('log').textContent = 'Un nemico ti sbarra la strada!';
+  $('attack').hidden = false;
+  $('flee').textContent = 'Fuggi';
+}
+
+function attack(){
+  if (!foe) return;
+  const r = d20(), bonus = 2 + hero.level;
+  let text = 'd20: ' + r + ' + ' + bonus + '. ';
+  if (r === 20 || (r > 1 && r + bonus >= foe.ac)){
+    const dmg = roll(8) + (r === 20 ? roll(8) : 0);
+    foe.hp -= dmg; text += 'Colpito: ' + dmg + ' danni. ';
+  } else text += 'Mancato. ';
+
+  if (foe.hp <= 0){
+    const gold = roll(10);
+    hero.xp += foe.xp; hero.gold += gold;
+    text += 'Vittoria! +' + foe.xp + ' PE, +' + gold + ' oro.';
+    while (hero.xp >= hero.level*50){
+      hero.xp -= hero.level*50; hero.level++; hero.maxHp += 5; hero.hp = hero.maxHp;
+      text += ' Sali al livello ' + hero.level + '!';
+    }
+    end(text);
+  } else {
+    const m = d20();
+    if (m === 20 || m + foe.atk >= 12){
+      const dmg = roll(foe.dmg);
+      hero.hp = Math.max(0, hero.hp - dmg); text += foe.name + ' ti infligge ' + dmg + ' danni.';
+    } else text += foe.name + ' ti manca.';
+    if (hero.hp === 0){
+      hero.gold = Math.floor(hero.gold/2); hero.hp = hero.maxHp;
+      end(text + ' Sei caduto: perdi metà dell’oro e ti risvegli in forze.');
+    } else {
+      $('foeName').textContent = foe.name + ' (' + foe.hp + ' HP)';
+      $('log').textContent = text;
+    }
+  }
+  save();
+}
+
+function end(text){
+  remove(foe); foe = null;
+  $('foeName').textContent = 'Scontro finito';
+  $('log').textContent = text;
+  $('attack').hidden = true;
+  $('flee').textContent = 'Continua';
+}
+
+$('attack').addEventListener('click', attack);
+$('flee').addEventListener('click', () => { foe = null; $('modal').hidden = true; });
+// Recupero lento: 1 HP ogni 30 secondi fuori dal combattimento
+setInterval(() => { if (!foe && hero.hp < hero.maxHp){ hero.hp++; save(); } }, 30000);
+
 // Scorrimento fluido tra una lettura GPS e l'altra
 let anim;
 function glide(to){
@@ -185,7 +320,9 @@ function glide(to){
 function update(pos){
   const c = pos.coords;
   accuracyRing.setRadius(c.accuracy);
-  glide([c.latitude, c.longitude]);
+  here = [c.latitude, c.longitude];
+  glide(here);
+  if (things.length < 8 || layers.length !== things.length || things.some(t => map.distance(here, t.ll) >= 300)) refreshWorld();
   setStatus('Precisione GPS: ' + Math.round(c.accuracy) + ' m');
 }
 
