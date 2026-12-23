@@ -83,6 +83,8 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 @keyframes pop{0%{opacity:1}100%{opacity:0;transform:translateY(-60px)}}
 .shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-14px)}75%{transform:translateX(14px)}}
+.foe svg{width:40px;height:40px}
+#icon svg{display:block;width:min(240px,65vw,32vh);height:min(240px,65vw,32vh);filter:drop-shadow(0 0 14px #7a2cff88)}
 </style>
 </head>
 <body>
@@ -134,6 +136,7 @@ const MONSTERS = [
   {name:'Scheletro', icon:'💀', hp:13, ac:12, atk:3, dmg:6, xp:40},
   {name:'Orco', icon:'👹', hp:18, ac:13, atk:4, dmg:8, xp:60}
 ];
+const ART = {"Goblin": "<svg viewBox=\"0 0 100 100\" stroke=\"#0b0705\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M20 98Q24 68 50 66Q76 68 80 98Z\" fill=\"#3b2a1c\"/><path d=\"M28 42L2 22L20 56L32 58ZM72 42L98 22L80 56L68 58Z\" fill=\"#556b2f\"/><path d=\"M50 18Q76 22 73 50Q66 74 50 80Q34 74 27 50Q24 22 50 18Z\" fill=\"#65803a\"/><path d=\"M50 46L57 62L50 60L45 63Z\" fill=\"#4d6329\"/><path d=\"M36 67Q50 72 64 67L59 75L55 71L50 77L45 71L41 75Z\" fill=\"#e8dcb5\"/><g fill=\"#ffc21a\" stroke=\"none\" style=\"filter:drop-shadow(0 0 3px #ffc21a)\"><path d=\"M34 40L45 43L38 47Z\"/><path d=\"M66 40L55 43L62 47Z\"/></g></svg>", "Lupo": "<svg viewBox=\"0 0 100 100\" stroke=\"#0b0705\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 98L20 66L8 62L22 52L14 34L28 36L26 4L42 26L50 22L58 26L74 4L72 36L86 34L78 52L92 62L80 66L88 98L66 90L50 98L34 90Z\" fill=\"#43454f\"/><path d=\"M30 14L39 28L31 32ZM70 14L61 28L69 32Z\" fill=\"#6d2a2a\"/><path d=\"M36 50L50 40L64 50L60 72L50 84L40 72Z\" fill=\"#7b7e8a\"/><path d=\"M43 57H57L50 65Z\" fill=\"#111\"/><path d=\"M40 71L45 82L48 74L52 74L55 82L60 71Z\" fill=\"#eee6cf\"/><g fill=\"#ff3b1f\" stroke=\"none\" style=\"filter:drop-shadow(0 0 3px #ff3b1f)\"><path d=\"M31 38L42 41L35 45Z\"/><path d=\"M69 38L58 41L65 45Z\"/></g></svg>", "Scheletro": "<svg viewBox=\"0 0 100 100\" stroke=\"#0b0705\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M14 98Q12 20 50 4Q88 20 86 98Z\" fill=\"#2a1d3a\"/><path d=\"M50 18C72 18 76 40 70 54L64 58V70H36V58L30 54C24 40 28 18 50 18Z\" fill=\"#d8ceb0\"/><path d=\"M31 41L46 45L42 55L32 52ZM69 41L54 45L58 55L68 52ZM50 54L45 63H55Z\" fill=\"#14090a\"/><path d=\"M38 72H62L58 83H42Z\" fill=\"#c4b998\"/><path d=\"M43 62V70M50 64V70M57 62V70M46 72V82M54 72V82\" fill=\"none\"/><path d=\"M52 19L47 28L54 33L49 40\" fill=\"none\"/><g fill=\"#3df2c8\" stroke=\"none\" style=\"filter:drop-shadow(0 0 3px #3df2c8)\"><path d=\"M33 45L44 48L37 52Z\"/><path d=\"M67 45L56 48L63 52Z\"/></g></svg>", "Orco": "<svg viewBox=\"0 0 100 100\" stroke=\"#0b0705\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M4 98Q6 62 34 62H66Q94 62 96 98Z\" fill=\"#4a3426\"/><path d=\"M4 72L12 52L24 66ZM96 72L88 52L76 66Z\" fill=\"#8b8f96\"/><path d=\"M28 34L12 30L22 48ZM72 34L88 30L78 48Z\" fill=\"#4f6b45\"/><path d=\"M34 16Q50 8 66 16L76 40L72 66L60 80H40L28 66L24 40Z\" fill=\"#5d7a4c\"/><path d=\"M26 33L48 42L50 38L52 42L74 33L68 27L50 34L32 27Z\" fill=\"#3c5232\"/><path d=\"M44 48L40 57H60L56 48Z\" fill=\"#466039\"/><path d=\"M36 67Q50 61 64 67L58 73H42Z\" fill=\"#20100c\"/><path d=\"M36 70L33 52L44 68ZM64 70L67 52L56 68Z\" fill=\"#efe4c2\"/><path d=\"M60 18L70 44\" stroke=\"#8a2b22\" stroke-width=\"3\"/><g fill=\"#ff6a00\" stroke=\"none\" style=\"filter:drop-shadow(0 0 3px #ff6a00)\"><path d=\"M32 41L43 44L36 48Z\"/><path d=\"M68 41L57 44L64 48Z\"/></g></svg>"};
 let things = [], layers = [], here = null, foe = null;
 try {
   const d = JSON.parse(localStorage.getItem(SAVE));
@@ -267,7 +270,7 @@ function refreshWorld(){
 function draw(){
   layers.forEach(l => l.remove());
   layers = things.map(t => L.marker(t.ll, {icon:L.divIcon({
-    className:'foe' + (t.loot ? ' loot' : ''), iconSize:[44,44], html:t.loot ? '💰' : t.icon
+    className:'foe' + (t.loot ? ' loot' : ''), iconSize:[44,44], html:t.loot ? '💰' : ART[t.name] || t.icon
   })}).addTo(map).on('click', () => touch(t)));
 }
 
@@ -430,7 +433,7 @@ function startBattle(t){
   hero.limit = hero.limit || 0;
   B = {turn:0, def:false, poison:0, buff:0, frozen:false, charge:false, busy:false};
   $('modal').hidden = false;
-  $('icon').textContent = t.icon;
+  $('icon').innerHTML = ART[t.name] || '';
   say(t.name + ' ti sbarra la strada!');
   sfx('foe'); refreshBattle(); mainMenu();
 }
