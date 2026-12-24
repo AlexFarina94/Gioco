@@ -107,6 +107,14 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 body.night .leaflet-tile-pane{filter:invert(.9) hue-rotate(185deg) sepia(.35) hue-rotate(175deg) saturate(1.4) brightness(.8) contrast(1.05)}
 body.night #map{background:#0c1224}
 body.night #vignette{box-shadow:inset 0 0 130px 50px rgba(3,6,24,.88)}
+@media (prefers-reduced-motion:no-preference){
+.mob img,.hero img,#icon img,#me{transform-origin:50% 100%;animation:breathe 2.4s ease-in-out infinite}
+.leaflet-marker-icon.mob:nth-of-type(3n) img{animation-duration:3s;animation-delay:-1s}
+.leaflet-marker-icon.mob:nth-of-type(3n+1) img{animation-duration:2.7s;animation-delay:-.6s}
+.hero.walking img{animation:walk .6s ease-in-out infinite}
+}
+@keyframes breathe{50%{scale:1.025 .965;rotate:1.2deg}}
+@keyframes walk{0%,100%{translate:0 0;rotate:-5deg}25%{translate:0 -7px;rotate:0deg}50%{translate:0 0;rotate:5deg}75%{translate:0 -7px;rotate:0deg}}
 </style>
 </head>
 <body>
@@ -661,8 +669,22 @@ function glide(to){
   anim = requestAnimationFrame(step);
 }
 
+let stepFrom = null, stopTimer;
+function animateSteps(c){
+  const p = [c.latitude, c.longitude];
+  const d = stepFrom ? map.distance(stepFrom, p) : 0;
+  if (!stepFrom || d > 3) stepFrom = p;
+  if (c.accuracy < 40 && (c.speed > .5 || (d > 3 && d < 60))){
+    const el = marker.getElement();
+    el.classList.add('walking');
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(() => el.classList.remove('walking'), 3500);
+  }
+}
+
 function update(pos){
   const c = pos.coords;
+  animateSteps(c);
   accuracyRing.setRadius(c.accuracy);
   // Conta i metri solo con GPS preciso e passi plausibili
   if (c.accuracy < 30){
