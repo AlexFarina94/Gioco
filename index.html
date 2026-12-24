@@ -103,6 +103,10 @@ h1{font:400 34px/1.15 'IM Fell English SC',Georgia,serif;margin-bottom:14px}
 .hero::before{inset:auto -4px -6px;height:30px}
 .mob img,.hero img,.prop img{transition:transform .2s;transform-origin:50% 100%}
 .far .mob img,.far .hero img,.far .prop img{transform:scale(.6)}
+.leaflet-tile-pane{transition:filter 2s}
+body.night .leaflet-tile-pane{filter:invert(.9) hue-rotate(185deg) sepia(.35) hue-rotate(175deg) saturate(1.4) brightness(.8) contrast(1.05)}
+body.night #map{background:#0c1224}
+body.night #vignette{box-shadow:inset 0 0 130px 50px rgba(3,6,24,.88)}
 </style>
 </head>
 <body>
@@ -690,6 +694,14 @@ $('recenter').addEventListener('click', () => {
   map.setView(last, 18);
 });
 $('gold').insertAdjacentHTML('beforebegin', '<img id="coin" alt="" src="' + PROP.gold + '">');
+// Notte dalle 18:00 alle 7:00, secondo l'ora del telefono
+function dayNight(){
+  const h = new Date().getHours();
+  document.body.classList.toggle('night', h >= 18 || h < 7);
+}
+dayNight();
+setInterval(dayNight, 30000);
+document.addEventListener('visibilitychange', dayNight);
 renderHud();
 })();
 </script>
